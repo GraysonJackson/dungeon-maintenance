@@ -6,7 +6,9 @@
 #include "Input.h"
 #include "Textures.h"
 #include <SDL2/SDL.h>
+#include <box2d/box2d.h>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -106,6 +108,27 @@ void navigate(double x,double y,bool waitForFollower=false) {
 void capture(const std::string& directory,const std::string& name) {
     if (!directory.empty()) Engine::capture(directory+"/"+name+".bmp");
 }
+void testRoomColliders(const std::string& room) {
+    auto* corner = body("wall_0_0").physicsBody();
+    auto* fixture = corner ? corner->GetFixtureList() : nullptr;
+    check(fixture && fixture->TestPoint({0.5f,0.5f}) && !fixture->TestPoint({1.25f,0.5f}),
+          room+" wall fixture matches its pixel bounds");
+
+    const auto* world = corner->GetWorld();
+    int bodyCount = 0;
+    bool wallsRegistered = true;
+    for (const auto& object : Engine::objects()) {
+        auto* collider = object->get<BodyComponent>()->physicsBody();
+        if (collider) ++bodyCount;
+        if (object->id.rfind("wall_",0) == 0) {
+            wallsRegistered = wallsRegistered && collider && collider->GetWorld() == world &&
+                collider->GetType() == b2_staticBody && collider->GetFixtureList() &&
+                reinterpret_cast<GameObject*>(collider->GetUserData().pointer) == object.get();
+        }
+    }
+    check(wallsRegistered && world->GetBodyCount() == bodyCount && world->GetGravity().LengthSquared() == 0.0f,
+          room+" has one Box2D world with static walls linked to their game objects");
+}
 void testView(const std::string& captures) {
     View view{40,144,800,480};
     auto point=view.worldToScreen(400,240);
@@ -136,6 +159,7 @@ void testView(const std::string& captures) {
     use(SDLK_r);
     check(Engine::view.centerX==400 && Engine::view.centerY==360 && body("player").x()==86 && body("player").y()==446,
           "room restart resets the player and view");
+    testRoomColliders("Restarted pump room");
 }
 
 void testMovementTiming() {
@@ -153,6 +177,7 @@ void testMovementTiming() {
 int runSelfTests(const std::string& captures) {
     if (!captures.empty()) std::filesystem::create_directories(captures);
     testTextures();
+    testRoomColliders("Pump room");
     testView(captures);
     testMovementTiming();
     ComponentFactory factory;
@@ -226,6 +251,7 @@ int runSelfTests(const std::string& captures) {
     use(SDLK_e);
     check(Engine::currentRoom==1 && Engine::waterRestored,"repaired pump unlocks forge and preserves cooling");
     check(Engine::view.centerX==400 && Engine::view.centerY==360,"room transition resets the view to the new player");
+    testRoomColliders("Forge room");
     check(Engine::stationBlocked(body("furnace")),"forge creature initially blocks furnace controls");
     tick({SDLK_d},165); tick();
     navigate(700,460); use(SDLK_SPACE);

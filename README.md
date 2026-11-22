@@ -6,10 +6,10 @@ Dungeon Maintenance is a top-down puzzle demo built with C++17 and SDL2. Carry p
 
 ## Build and run
 
-On Windows, install GCC, SDL2, and TinyXML2 in the same MSYS2 environment. For MINGW64, run this in its MSYS2 terminal:
+On Windows, install the build dependencies in the same MSYS2 environment. For MINGW64, run this in its MSYS2 terminal:
 
 ```bash
-pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2 mingw-w64-x86_64-tinyxml2 mingw-w64-x86_64-pkgconf
+pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-make mingw-w64-x86_64-SDL2 mingw-w64-x86_64-tinyxml2 mingw-w64-x86_64-pkgconf
 ```
 
 Open this folder in VS Code or PowerShell, then run:
@@ -19,11 +19,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\build\dungeon-maintenance.exe
 ```
 
-The script uses `g++.exe` from PATH or `C:\msys64\mingw64\bin`. It copies the DLLs, room data, and sprite assets into `build`, so the executable also runs from File Explorer. Keep those files together, and close the game before rebuilding.
+The script uses `g++.exe` from PATH or `C:\msys64\mingw64\bin`. CMake downloads Box2D 2.4.1 on the first build. The build puts the DLLs, room data, and sprite assets in `build`, so the executable also runs from File Explorer. Keep those files together, and close the game before rebuilding.
 
 In VS Code, Ctrl+Shift+B builds. The Run Dungeon Maintenance and Test Dungeon Maintenance tasks launch the game and automated checks.
 
-For Linux or an MSYS2 terminal with the dependencies installed:
+On Linux, install CMake, GCC, pkg-config, and the SDL2 and TinyXML2 development packages. On Linux or in the MSYS2 terminal, run:
 
 ```bash
 bash build.sh

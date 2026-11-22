@@ -7,6 +7,7 @@
 #include "Graphics.h"
 #include "SpriteComponent.h"
 #include "Textures.h"
+#include <box2d/box2d.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -14,6 +15,9 @@
 #include <queue>
 #include <stdexcept>
 #include <thread>
+
+// Room objects release their bodies while this world is still alive.
+static std::unique_ptr<b2World> roomPhysics;
 
 bool Engine::isRunning = false;
 View Engine::view{160,204,800,480};
@@ -35,6 +39,12 @@ bool isCarried(const GameObject& object) {
     auto* item = object.get<CarryableComponent>();
     return item && item->carried;
 }
+void initializeRoomObject(GameObject& object) {
+    object.initialize();
+    auto* body = object.get<BodyComponent>();
+    if (body && body->solid && !actor(object) && !object.get<PushableComponent>())
+        body->attachStaticCollider(*roomPhysics);
+}
 }
 
 bool Engine::init(const std::string& path, bool headless) {
@@ -48,6 +58,7 @@ bool Engine::init(const std::string& path, bool headless) {
 }
 void Engine::clean() {
     gameObjects.clear(); pendingObjects.clear();
+    roomPhysics.reset();
     Textures::clear();
     Graphics::clean();
     isRunning=false;
@@ -125,7 +136,7 @@ void Engine::flushObjects() {
             if (!object->alive) continue;
             auto* ptr=object.get();
             gameObjects.push_back(std::move(object));
-            ptr->initialize();
+            initializeRoomObject(*ptr);
         }
     }
 }
@@ -137,11 +148,12 @@ GameObject* Engine::find(const std::string& id) {
 void Engine::loadRoom(int room) {
     auto objects=ComponentFactory().load(dataPath+(room == 0 ? "/pump.xml" : "/forge.xml"));
     gameObjects.clear(); pendingObjects.clear(); heldItem.clear(); Input::reset();
+    roomPhysics=std::make_unique<b2World>(b2Vec2{0.0f,0.0f});
     currentRoom=room; won=false; requestedRoom=-1;
     if (room == 0) waterRestored=false;
     // Add the whole scene before initialization so components can find their neighbors.
     gameObjects=std::move(objects);
-    for (auto& object : gameObjects) object->initialize();
+    for (auto& object : gameObjects) initializeRoomObject(*object);
     flushObjects();
     updateView();
     message(room == 0 ? "RESTORE THE PUMP. VALVES CAN MOVE SLIMES." :

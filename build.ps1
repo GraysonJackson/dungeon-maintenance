@@ -16,21 +16,23 @@ $ToolchainBin = (Resolve-Path -LiteralPath $ToolchainBin).Path
 $toolchainRoot = Split-Path $ToolchainBin
 $compilerPath = Join-Path $ToolchainBin 'g++.exe'
 $includePath = Join-Path $toolchainRoot 'include'
-$libraryPath = Join-Path $toolchainRoot 'lib'
-foreach ($required in @($compilerPath, "$includePath/SDL2/SDL.h", "$includePath/tinyxml2.h")) {
+foreach ($required in @($compilerPath, "$ToolchainBin/mingw32-make.exe", "$includePath/SDL2/SDL.h", "$includePath/tinyxml2.h")) {
     if (-not (Test-Path -LiteralPath $required)) {
-        throw "Missing $required. Install the matching MSYS2 GCC, SDL2, and TinyXML2 packages; see README.md."
+        throw "Missing $required. Install the matching MSYS2 build dependencies from README.md."
     }
 }
 
 $buildPath = Join-Path $PSScriptRoot 'build'
+$cmakeBuildPath = Join-Path $buildPath 'cmake-windows'
 $executable = Join-Path $buildPath 'dungeon-maintenance.exe'
-$null = New-Item -ItemType Directory -Force -Path $buildPath
 $previousPath = $env:PATH
 try {
     $env:PATH = "$ToolchainBin;$previousPath"
-    $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot/src" -Filter '*.cpp' | ForEach-Object FullName)
-    & $compilerPath -std=c++17 -O2 -Wall -Wextra -Wpedantic "-I$includePath" @sources "-L$libraryPath" -lSDL2 -ltinyxml2 -o $executable
+    & cmake -S $PSScriptRoot -B $cmakeBuildPath -G 'MinGW Makefiles' `
+        "-DCMAKE_CXX_COMPILER=$compilerPath" "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$buildPath" -DCMAKE_BUILD_TYPE=Release
+    if ($LASTEXITCODE -ne 0) { throw "CMake configuration failed with exit code $LASTEXITCODE." }
+
+    & cmake --build $cmakeBuildPath --parallel
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed with exit code $LASTEXITCODE." }
 
     Copy-Item -LiteralPath "$PSScriptRoot/data" -Destination $buildPath -Recurse -Force
