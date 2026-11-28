@@ -18,13 +18,14 @@
 
 // Room objects release their bodies while this world is still alive.
 static std::unique_ptr<b2World> roomPhysics;
+static double physicsRemainder = 0;
 
 bool Engine::isRunning = false;
 View Engine::view{160,204,800,480};
 std::vector<std::unique_ptr<GameObject>> Engine::gameObjects, Engine::pendingObjects;
 std::string Engine::heldItem, Engine::dataPath, Engine::notification;
 int Engine::targetFps = 60;
-double Engine::deltaTime = 1.0/60.0, Engine::notificationTime = 0;
+double Engine::notificationTime = 0;
 int Engine::currentRoom = 0, Engine::requestedRoom = -1;
 bool Engine::waterRestored = false, Engine::won = false, Engine::minimap = false;
 
@@ -42,8 +43,14 @@ bool isCarried(const GameObject& object) {
 void initializeRoomObject(GameObject& object) {
     object.initialize();
     auto* body = object.get<BodyComponent>();
-    if (body && body->solid && !actor(object) && !object.get<PushableComponent>())
-        body->attachStaticCollider(*roomPhysics);
+    if (!body || !body->solid) return;
+
+    using Motion = BodyComponent::Motion;
+    Motion motion = Motion::Static;
+    if (object.get<ControllerComponent>()) motion=Motion::Player;
+    else if (actor(object)) motion=Motion::Creature;
+    else if (object.get<PushableComponent>() || body->vx() != 0 || body->vy() != 0) motion=Motion::Pushable;
+    body->attachCollider(*roomPhysics,motion);
 }
 }
 
@@ -100,21 +107,37 @@ void Engine::run(int frameLimit) {
     }
 }
 void Engine::step(double seconds) {
-    deltaTime=seconds;
-    if (deltaTime <= 0) return;
-    update();
-}
-void Engine::update() {
+    if (!std::isfinite(seconds) || seconds <= 0) return;
+    // Handle key presses once per frame, including frames without a physics tick.
     if (Input::isKeyPressed(SDLK_m)) minimap=!minimap;
     if (Input::isKeyPressed(SDLK_r)) requestedRoom=won ? 0 : currentRoom;
-    notificationTime=std::max(0.0,notificationTime-deltaTime);
+    notificationTime=std::max(0.0,notificationTime-seconds);
     if (!won) {
-        for (auto& object : gameObjects) if (object->alive) object->update();
-        syncCarriedItem();
+        if (auto* player=find("player"); player && player->get<ControllerComponent>()) {
+            if (Input::isKeyPressed(SDLK_SPACE)) pickUpOrDrop(*player);
+            if (Input::isKeyPressed(SDLK_e)) interact(*player);
+        }
     }
     flushObjects();
-    if (requestedRoom >= 0) { int next=requestedRoom; requestedRoom=-1; loadRoom(next); }
+    if (requestedRoom >= 0) { loadRoom(requestedRoom); return; }
+
+    if (!won) {
+        // Bound catch-up after a stall while still supporting the 1 FPS setting.
+        physicsRemainder+=std::min(seconds,1.0);
+        while (physicsRemainder + 1e-9 >= physicsStep) {
+            updatePhysics();
+            physicsRemainder=std::max(0.0,physicsRemainder-physicsStep);
+        }
+    }
     updateView();
+}
+void Engine::updatePhysics() {
+    for (auto& object : gameObjects) if (object->alive) object->update();
+    flushObjects();
+    roomPhysics->Step(physicsStep,8,3);
+    for (auto& object : gameObjects)
+        if (auto* body=object->get<BodyComponent>()) body->syncFromPhysics();
+    syncCarriedItem();
 }
 void Engine::updateView() {
     if (auto* player=find("player")) {
@@ -149,6 +172,7 @@ void Engine::loadRoom(int room) {
     auto objects=ComponentFactory().load(dataPath+(room == 0 ? "/pump.xml" : "/forge.xml"));
     gameObjects.clear(); pendingObjects.clear(); heldItem.clear(); Input::reset();
     roomPhysics=std::make_unique<b2World>(b2Vec2{0.0f,0.0f});
+    physicsRemainder=0;
     currentRoom=room; won=false; requestedRoom=-1;
     if (room == 0) waterRestored=false;
     // Add the whole scene before initialization so components can find their neighbors.
@@ -173,33 +197,6 @@ bool Engine::canOccupy(double x, double y, double w, double h, const GameObject*
     }
     return true;
 }
-bool Engine::tryAxis(BodyComponent& body, double amount, bool horizontal, bool push, int depth) {
-    if (amount == 0) return true;
-    double x=body.x()+(horizontal ? amount : 0), y=body.y()+(horizontal ? 0 : amount);
-    if (x<0 || y<0 || x+body.width>worldWidth || y+body.height>worldHeight) return false;
-    for (const auto& object : gameObjects) {
-        if (!object->alive || object.get() == &body.parent() || isCarried(*object)) continue;
-        auto* other=object->get<BodyComponent>();
-        if (!other || !other->solid || !overlaps(x,y,body.width,body.height,*other)) continue;
-        if (!push || depth>=4 || !object->get<PushableComponent>() ||
-            !tryAxis(*other,amount,horizontal,true,depth+1)) return false;
-    }
-    body.x()=x; body.y()=y;
-    return true;
-}
-void Engine::move(BodyComponent& body, double dx, double dy, bool canPush) {
-    if (!body.solid) { body.x()+=dx; body.y()+=dy; return; }
-    for (auto [amount,horizontal] : {std::pair<double,bool>{dx,true},{dy,false}}) {
-        std::vector<std::pair<BodyComponent*,std::pair<double,double>>> before;
-        if (canPush) for (const auto& object : gameObjects)
-            if (object->alive && object->get<PushableComponent>()) {
-                auto* b=object->get<BodyComponent>(); before.push_back({b,{b->x(),b->y()}});
-            }
-        if (!tryAxis(body,amount,horizontal,canPush,0))
-            for (auto [b,pos] : before) { b->x()=pos.first; b->y()=pos.second; }
-    }
-}
-
 std::vector<std::pair<double,double>> Engine::pathTo(const BodyComponent& body, double x, double y, bool avoidActors) {
     constexpr int cols=worldWidth/tileSize, rows=worldHeight/tileSize;
     auto cell=[](double px,double py) {
@@ -273,7 +270,7 @@ void Engine::pickUpOrDrop(GameObject& player) {
         for (auto [dx,dy] : {std::pair<int,int>{0,38},{38,0},{0,-38},{-38,0}}) {
             double x=body->centerX()+dx-b->width/2, y=body->centerY()+dy-b->height/2;
             if (!canOccupy(x,y,b->width,b->height,held)) continue;
-            b->x()=x; b->y()=y; held->get<CarryableComponent>()->carried=false;
+            b->setPosition(x,y); held->get<CarryableComponent>()->carried=false;
             heldItem.clear(); message("ITEM DROPPED."); return;
         }
         message("NO ROOM TO DROP THE ITEM."); return;
@@ -292,7 +289,7 @@ void Engine::syncCarriedItem() {
     auto* held=find(heldItem); auto* player=find("player");
     if (!held || !player) return;
     auto* b=held->get<BodyComponent>(); auto* p=player->get<BodyComponent>();
-    b->x()=p->centerX()-b->width/2; b->y()=p->y()-b->height+5;
+    b->setPosition(p->centerX()-b->width/2,p->y()-b->height+5);
 }
 
 void Engine::drawInterface() {

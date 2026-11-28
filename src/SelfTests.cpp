@@ -128,6 +128,12 @@ void testRoomColliders(const std::string& room) {
     }
     check(wallsRegistered && world->GetBodyCount() == bodyCount && world->GetGravity().LengthSquared() == 0.0f,
           room+" has one Box2D world with static walls linked to their game objects");
+    for (const auto* id : {"player","crate"}) {
+        auto* collider = body(id).physicsBody();
+        check(collider && collider->GetWorld() == world && collider->GetType() == b2_dynamicBody &&
+              reinterpret_cast<GameObject*>(collider->GetUserData().pointer) == Engine::find(id),
+              room+" has a dynamic Box2D body for "+id);
+    }
 }
 void testView(const std::string& captures) {
     View view{40,144,800,480};
@@ -142,7 +148,7 @@ void testView(const std::string& captures) {
     check(view.centerX==640 && view.centerY==360,"view stops at the right and bottom room edges");
 
     auto& player=body("player");
-    player.x()=586; player.y()=286;
+    player.setPosition(586,286);
     tick();
     Engine::minimap=true;
     capture(captures,"view_before");
@@ -163,13 +169,26 @@ void testView(const std::string& captures) {
 }
 
 void testMovementTiming() {
-    for (int fps : {15,30,60}) {
+    for (int fps : {1,15,30,60,144}) {
         Engine::loadRoom(0);
         double startX=body("player").x();
         tick({SDLK_d},fps,1.0/fps);
         check(std::abs(body("player").x()-startX-180)<0.001,
               "player moves 180 pixels in one second at "+std::to_string(fps)+" FPS");
     }
+    Engine::loadRoom(0);
+}
+
+void testInteractionBetweenPhysicsTicks() {
+    auto& player=body("player");
+    player.setPosition(312,366);
+    double y=player.y();
+    tick({SDLK_s,SDLK_e},1,Engine::physicsStep/2);
+    check(player.y() == y && Engine::find("diversion_puddle"),
+          "valves respond to key presses on frames without a physics tick");
+    tick({SDLK_s,SDLK_e},1,Engine::physicsStep/2);
+    check(player.y() > y && Engine::find("diversion_puddle"),
+          "elapsed time accumulates for the next physics tick and held E does not toggle again");
     Engine::loadRoom(0);
 }
 }
@@ -180,15 +199,15 @@ int runSelfTests(const std::string& captures) {
     testRoomColliders("Pump room");
     testView(captures);
     testMovementTiming();
+    testInteractionBetweenPhysicsTicks();
     ComponentFactory factory;
     auto object=factory.fromString("<GameObject id='sample'><BodyComponent x='3' y='4' vx='5' vy='6' angle='15'/></GameObject>");
     auto* b=object->get<BodyComponent>();
     check(b && &b->parent()==object.get() && !object->get<ControllerComponent>(),"component lookup and parent reference");
     check(b->vx()==5 && b->vy()==6 && b->angle()==15,"XML body velocity and angle");
-    Engine::deltaTime=1.0/60.0;
     object->update();
     check(std::abs(b->x()-(3+5.0/60))<0.0001 && std::abs(b->y()-(4+6.0/60))<0.0001,
-          "BodyComponent integrates both velocity axes using delta time");
+          "BodyComponent integrates both velocity axes for objects without colliders");
     for (const std::string invalid : {
         "<GameObject id='bad'><Unknown/></GameObject>",
         "<GameObject id='bad'><BodyComponent width='-2'/></GameObject>",
@@ -223,6 +242,15 @@ int runSelfTests(const std::string& captures) {
     Engine::loadRoom(0);
     tick({SDLK_a},120);
     check(body("player").x()>=40,"player cannot pass through outer wall");
+    auto& slimeBody=body("slime");
+    auto& playerBody=body("player");
+    double slimeX=slimeBody.x();
+    double playerStartX=slimeX-playerBody.width-16;
+    playerBody.setPosition(playerStartX,slimeBody.y());
+    tick({SDLK_d},120);
+    check(playerBody.x()>playerStartX && playerBody.x()+playerBody.width<=slimeBody.x() &&
+          std::abs(slimeBody.x()-slimeX)<0.001 && Engine::stationBlocked(body("pump")),
+          "walking into a settled slime cannot push it away from the pump");
     Engine::loadRoom(0);
     navigate(220,140); use(SDLK_SPACE);
     check(Engine::heldItem=="part","Space picks up the pump part");

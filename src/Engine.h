@@ -12,12 +12,12 @@ class Engine {
 public:
     static constexpr int width = 1120, height = 820;
     static constexpr int worldWidth = 1040, worldHeight = 600, tileSize = 40;
+    static constexpr double physicsStep = 1.0/60.0;
     static View view;
     static bool init(const std::string& dataPath, bool headless = false);
     static void run(int frameLimit = 0);
     static void clean();
     static void handleEvents();
-    static void update();
     static void render();
     static void step(double seconds);
     static void addGameObject(std::unique_ptr<GameObject> object);
@@ -27,7 +27,6 @@ public:
     static void loadRoom(int room);
     static void interact(GameObject& player);
     static void pickUpOrDrop(GameObject& player);
-    static void move(BodyComponent& body, double dx, double dy, bool canPush);
     static bool canOccupy(double x, double y, double w, double h,
                           const GameObject* ignore = nullptr, bool pathfinding = false);
     static std::vector<std::pair<double, double>> pathTo(const BodyComponent& body, double x, double y,
@@ -38,12 +37,11 @@ public:
     static void message(const std::string& text);
     static void capture(const std::string& path);
     static int targetFps;
-    static double deltaTime;
     static int currentRoom;
     static bool waterRestored, won, minimap;
     static std::string heldItem, dataPath;
 private:
-    static bool tryAxis(BodyComponent& body, double amount, bool horizontal, bool push, int depth);
+    static void updatePhysics();
     static void syncCarriedItem();
     static void updateView();
     static void drawInterface();

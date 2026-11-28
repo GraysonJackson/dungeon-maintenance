@@ -13,7 +13,7 @@ void needBody(GameObject& owner) {
 }
 void steer(GameObject& owner, GameObject* target, double speed, CreatureState& state) {
     auto* body = owner.get<BodyComponent>();
-    body->vx() = body->vy() = 0;
+    body->setVelocity(0,0);
     if (!target) { state = CreatureState::Waiting; return; }
     auto* destination = target->get<BodyComponent>();
     double remaining = Engine::distance(*body,*destination);
@@ -25,9 +25,8 @@ void steer(GameObject& owner, GameObject* target, double speed, CreatureState& s
     auto [x,y] = path.front();
     double dx = x-body->centerX(), dy = y-body->centerY(), length = std::hypot(dx,dy);
     if (length < 0.001) return;
-    double stepSpeed = std::min(speed,length/Engine::deltaTime);
-    body->vx() = dx/length*stepSpeed;
-    body->vy() = dy/length*stepSpeed;
+    double stepSpeed = std::min(speed,length/Engine::physicsStep);
+    body->setVelocity(dx/length*stepSpeed,dy/length*stepSpeed);
     state = CreatureState::Moving;
 }
 }

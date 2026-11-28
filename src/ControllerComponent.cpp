@@ -1,6 +1,6 @@
 #include "ControllerComponent.h"
 #include "BodyComponent.h"
-#include "Engine.h"
+#include "GameObject.h"
 #include "Input.h"
 #include <cmath>
 #include <stdexcept>
@@ -15,8 +15,5 @@ void ControllerComponent::update() {
     double y = (Input::isKeyDown(SDLK_s)||Input::isKeyDown(SDLK_DOWN))
              - (Input::isKeyDown(SDLK_w)||Input::isKeyDown(SDLK_UP));
     double length = std::hypot(x,y);
-    body->vx() = length ? x/length*speed : 0;
-    body->vy() = length ? y/length*speed : 0;
-    if (Input::isKeyPressed(SDLK_SPACE)) Engine::pickUpOrDrop(parent());
-    if (Input::isKeyPressed(SDLK_e)) Engine::interact(parent());
+    body->setVelocity(length ? x/length*speed : 0,length ? y/length*speed : 0);
 }

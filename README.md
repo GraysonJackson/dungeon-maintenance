@@ -51,8 +51,8 @@ Each `GameObject` stores a `vector<unique_ptr<Component>>` and provides `add<T>(
 | Component | Purpose |
 | --- | --- |
 | `SpriteComponent` | Draws the object's texture at its position and angle |
-| `BodyComponent` | Stores position, velocity, and angle; handles movement and rectangle collisions |
-| `ControllerComponent` | Reads `Input` for movement, carrying, and interaction |
+| `BodyComponent` | Stores position, velocity, and angle and syncs solid objects with their Box2D bodies |
+| `ControllerComponent` | Reads movement input and sets the player's velocity |
 | `SlimeBehaviorComponent` | Finds a route to the nearest reachable active puddle |
 | `HeatSeekingComponent` | Follows carried coal and settles at a lit heater |
 | `ValveComponent` / `PuddleComponent` | Create, remove, and identify water sources |
@@ -67,7 +67,7 @@ The player, creatures, walls, and pushable chest use [Kenney's Tiny Dungeon](htt
 
 The engine's `View` follows the player and stops at room edges. Sprites, floor tiles, and labels draw relative to the view. The interface and minimap stay in place as the room scrolls.
 
-The game loop waits for the time left in each frame and skips the wait when a frame runs over budget. Movement and collisions use `deltaTime` in seconds so the player covers the same distance over the same time at different frame rates.
+The engine steps Box2D 60 times per second, independent of the render frame rate. Walls are static bodies. Box2D handles wall collisions and crate pushing, and the player and creatures set their movement velocity each step. Idle creatures stay in place when bumped, so the player still has to lure them away from repair stations.
 
 ![Forge room with the minimap enabled](docs/images/forge_room.png)
 
@@ -77,4 +77,4 @@ The game loop waits for the time left in each frame and skips the wait when a fr
 .\build\dungeon-maintenance.exe --self-test
 ```
 
-The automated checks cover asset loading, input, collisions, camera following, and a full playthrough of both rooms. A timing check verifies that the player moves 180 pixels in one second at 15, 30, and 60 FPS. Build output stays in the ignored `build` folder.
+The automated checks cover asset loading, input, collisions, camera following, and a full playthrough of both rooms. A timing check verifies that the player moves 180 pixels in one second at render rates from 1 to 144 FPS. Build output stays in the ignored `build` folder.
