@@ -4,10 +4,6 @@
 #include <box2d/box2d.h>
 #include <cstdint>
 
-namespace {
-constexpr float pixelsPerMeter = 40.0f;
-}
-
 BodyComponent::~BodyComponent() {
     if (_physicsBody) _physicsBody->GetWorld()->DestroyBody(_physicsBody);
 }

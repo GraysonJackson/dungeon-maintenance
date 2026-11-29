@@ -70,7 +70,7 @@ void testTextures() {
     check(rejected,"sprite initialization reports a missing asset name");
 }
 void tick(std::set<SDL_Keycode> keys={}, int frames=1, double seconds=1.0/60.0) {
-    const std::set<SDL_Keycode> all{SDLK_w,SDLK_a,SDLK_s,SDLK_d,SDLK_e,SDLK_SPACE,SDLK_r,SDLK_m};
+    const std::set<SDL_Keycode> all{SDLK_w,SDLK_a,SDLK_s,SDLK_d,SDLK_e,SDLK_SPACE,SDLK_r,SDLK_m,SDLK_f};
     for (int i=0;i<frames;++i) {
         Input::beginFrame();
         for (auto key : all) {
@@ -142,6 +142,8 @@ void testView(const std::string& captures) {
     view.follow(520,300,1040,600);
     point=view.worldToScreen(532,316);
     check(point.x==452 && point.y==400,"world points move relative to the view center");
+    check(view.screenToWorld(point.x,point.y)==std::pair<double,double>{532,316},
+          "screen points map back to world coordinates with the camera scrolled");
     view.follow(0,0,1040,600);
     check(view.centerX==400 && view.centerY==240,"view stops at the left and top room edges");
     view.follow(1040,600,1040,600);
@@ -191,6 +193,61 @@ void testInteractionBetweenPhysicsTicks() {
           "elapsed time accumulates for the next physics tick and held E does not toggle again");
     Engine::loadRoom(0);
 }
+
+void aimAt(double worldX, double worldY) {
+    const auto point=Engine::view.worldToScreen(worldX,worldY);
+    SDL_Event motion{};
+    motion.type=SDL_MOUSEMOTION;
+    motion.motion.x=point.x;
+    motion.motion.y=point.y;
+    Input::processEvent(motion);
+}
+
+void testRaycastPush(const std::string& captures) {
+    body("player").setPosition(606,286);
+    auto& crate=body("crate");
+    crate.setPosition(674,284);
+    tick();
+    double crateX=crate.x();
+
+    aimAt(650,300);
+    capture(captures,"ray_clear");
+    use(SDLK_f);
+    check(crate.x()==crateX,"a ray that ends before the crate cannot push it");
+
+    aimAt(1005,300);
+    SDL_Event leave{};
+    leave.type=SDL_WINDOWEVENT;
+    leave.window.event=SDL_WINDOWEVENT_LEAVE;
+    Input::processEvent(leave);
+    use(SDLK_f);
+    check(crate.x()==crateX,"leaving the window clears the last mouse aim");
+
+    aimAt(1005,300);
+    capture(captures,"ray_hits_crate");
+    tick({SDLK_f},1,Engine::physicsStep/2);
+    check(crate.x()==crateX,"the crate waits for the next physics tick before moving");
+    tick({SDLK_f},1,Engine::physicsStep/2);
+    check(crate.x()>crateX && crate.vx()>0 && std::abs(crate.vy())<0.001,
+          "the nearest crate gets pushed toward the cursor even when the camera is scrolled");
+    double pushSpeed=crate.vx();
+    tick({SDLK_f});
+    check(crate.vx()<pushSpeed,"holding F does not keep applying force");
+
+    Engine::loadRoom(0);
+    body("player").setPosition(406,406);
+    auto& blockedCrate=body("crate");
+    blockedCrate.setPosition(544,404);
+    tick();
+    crateX=blockedCrate.x();
+    aimAt(560,420);
+    capture(captures,"ray_hits_wall");
+    use(SDLK_f);
+    check(blockedCrate.x()==crateX,"a wall blocks a push aimed at a crate behind it");
+
+    Input::processEvent(leave);
+    Engine::loadRoom(0);
+}
 }
 
 int runSelfTests(const std::string& captures) {
@@ -200,6 +257,7 @@ int runSelfTests(const std::string& captures) {
     testView(captures);
     testMovementTiming();
     testInteractionBetweenPhysicsTicks();
+    testRaycastPush(captures);
     ComponentFactory factory;
     auto object=factory.fromString("<GameObject id='sample'><BodyComponent x='3' y='4' vx='5' vy='6' angle='15'/></GameObject>");
     auto* b=object->get<BodyComponent>();

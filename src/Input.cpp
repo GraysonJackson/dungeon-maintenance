@@ -16,6 +16,8 @@ void Input::processEvent(const SDL_Event& event) {
         keysDown.erase(event.key.keysym.sym);
     } else if (event.type == SDL_MOUSEMOTION) {
         mousePosition = {event.motion.x, event.motion.y};
+    } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_LEAVE) {
+        mousePosition = {-1,-1};
     } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
         reset();
     }

@@ -12,6 +12,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <optional>
 #include <queue>
 #include <stdexcept>
 #include <thread>
@@ -30,6 +32,56 @@ int Engine::currentRoom = 0, Engine::requestedRoom = -1;
 bool Engine::waterRestored = false, Engine::won = false, Engine::minimap = false;
 
 namespace {
+struct AimRay {
+    b2Vec2 start, end;
+    const GameObject* hit = nullptr;
+};
+
+class ClosestRayHit final : public b2RayCastCallback {
+public:
+    ClosestRayHit(const GameObject& player, AimRay& ray) : player(player), ray(ray) {}
+
+    float ReportFixture(b2Fixture* fixture, const b2Vec2& point, const b2Vec2&, float fraction) override {
+        const auto* object = reinterpret_cast<GameObject*>(fixture->GetBody()->GetUserData().pointer);
+        if (!object || !object->alive || object == &player) return -1.0f;
+        ray.hit=object;
+        ray.end=point;
+        // Clip the ray at this hit so a closer fixture can still replace it.
+        return fraction;
+    }
+private:
+    const GameObject& player;
+    AimRay& ray;
+};
+
+std::optional<AimRay> castMouseRay(const GameObject& player) {
+    const auto* body = player.get<BodyComponent>()->physicsBody();
+    const auto [mouseX,mouseY] = Input::getMousePosition();
+    const SDL_Point mouse{mouseX,mouseY};
+    if (!body || !SDL_PointInRect(&mouse,&Engine::view.viewport)) return std::nullopt;
+
+    const auto [worldX,worldY] = Engine::view.screenToWorld(mouse.x,mouse.y);
+    const b2Vec2 end{static_cast<float>(worldX/BodyComponent::pixelsPerMeter),
+                     static_cast<float>(worldY/BodyComponent::pixelsPerMeter)};
+    AimRay ray{body->GetPosition(),end};
+    if ((ray.end-ray.start).LengthSquared() < b2_epsilon*b2_epsilon) return std::nullopt;
+
+    ClosestRayHit callback(player,ray);
+    body->GetWorld()->RayCast(&callback,ray.start,end);
+    return ray;
+}
+
+void pushAimedCrate(const GameObject& player) {
+    const auto ray = castMouseRay(player);
+    if (!ray || !ray->hit || !ray->hit->get<PushableComponent>()) return;
+
+    b2Vec2 direction = ray->end-ray->start;
+    if (direction.Normalize() == 0.0f) return;
+    constexpr float cratePushForce = 360.0f;
+    auto* crate = ray->hit->get<BodyComponent>()->physicsBody();
+    crate->ApplyForceToCenter(cratePushForce*direction,true);
+}
+
 bool overlaps(double x, double y, double w, double h, BodyComponent& b) {
     return x < b.x()+b.width && x+w > b.x() && y < b.y()+b.height && y+h > b.y();
 }
@@ -116,6 +168,7 @@ void Engine::step(double seconds) {
         if (auto* player=find("player"); player && player->get<ControllerComponent>()) {
             if (Input::isKeyPressed(SDLK_SPACE)) pickUpOrDrop(*player);
             if (Input::isKeyPressed(SDLK_e)) interact(*player);
+            if (Input::isKeyPressed(SDLK_f)) pushAimedCrate(*player);
         }
     }
     flushObjects();
@@ -301,6 +354,7 @@ void Engine::drawInterface() {
     Graphics::drawText(won ? "[X] FORGE" : "[ ] FORGE",650,79,2,won?mint:muted);
     auto* held=find(heldItem);
     Graphics::drawText("CARRY: "+(held?held->get<CarryableComponent>()->kind:"EMPTY"),40,111,2,mint);
+    Graphics::drawText("MOUSE: AIM RAY   F: PUSH AIMED CRATE",40,150,2,muted);
     Graphics::drawText("WASD / ARROWS: MOVE   E: USE   SPACE: CARRY   M: MAP   R: RESTART   ESC: QUIT",40,762,2,muted);
     std::string hint=currentRoom==0 ? "FIND THE PART. CLOSE THE LEAK. OPEN THE DIVERSION VALVE." :
                                       "LEAD THE CREATURE TO THE HEATER. THEN FUEL THE FURNACE.";
@@ -330,6 +384,9 @@ void Engine::drawMinimap() {
     }
 }
 void Engine::render() {
+    const auto* player = find("player");
+    const auto ray = player && !won ? castMouseRay(*player) : std::nullopt;
+    const SDL_Color rayColor = ray && ray->hit ? SDL_Color{235,198,104,255} : SDL_Color{116,212,175,255};
     Graphics::clear({19,30,38,255});
     Graphics::setClip(&view.viewport);
     for (int y=0;y<worldHeight;y+=tileSize) for (int x=0;x<worldWidth;x+=tileSize) {
@@ -358,8 +415,18 @@ void Engine::render() {
         label("HEATER",240,178);
         label("HOT COAL",660,420);
     }
+    if (ray) {
+        auto toScreen=[](const b2Vec2& point) {
+            return view.worldToScreen(point.x*BodyComponent::pixelsPerMeter,point.y*BodyComponent::pixelsPerMeter);
+        };
+        const auto end = toScreen(ray->end);
+        Graphics::drawLine(toScreen(ray->start),end,rayColor);
+        if (ray->hit) Graphics::fillRect(end.x-3,end.y-3,7,7,rayColor);
+    }
     Graphics::setClip(nullptr);
-    drawInterface(); drawMinimap();
+    drawInterface();
+    if (ray) Graphics::drawText(ray->hit ? "RAY HIT: "+ray->hit->id : "RAY: CLEAR",650,111,2,rayColor);
+    drawMinimap();
     if (won) {
         Graphics::fillRect(240,320,640,168,{19,30,38,245});
         Graphics::drawText("INSPECTION PASSED",290,350,3,{116,212,175,255});

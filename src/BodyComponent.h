@@ -7,6 +7,7 @@ class b2World;
 class BodyComponent : public Component {
 public:
     enum class Motion { Static, Player, Creature, Pushable };
+    static constexpr float pixelsPerMeter = 40.0f;
 
     BodyComponent(GameObject& owner, double x, double y, double width = 28,
         double height = 28, double vx = 0, double vy = 0, double angle = 0, bool solid = false)

@@ -40,6 +40,8 @@ The game targets 60 FPS by default. To try 30 FPS on Windows, run `.\build\dunge
 | E | Use a valve, heater, or repair station |
 | Space | Pick up or drop an item |
 | Walk into a crate | Push it |
+| Mouse | Aim the ray from the player and see the first object it hits |
+| F | Push the crate under the ray |
 | M | Toggle the minimap |
 | R | Restart the room, or the game after winning |
 | Escape | Quit |

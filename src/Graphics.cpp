@@ -52,6 +52,11 @@ void Graphics::setClip(const SDL_Rect* area) {
     SDL_RenderSetClipRect(renderer,area);
 }
 
+void Graphics::drawLine(SDL_Point start, SDL_Point end, SDL_Color color) {
+    SDL_SetRenderDrawColor(renderer,color.r,color.g,color.b,color.a);
+    SDL_RenderDrawLine(renderer,start.x,start.y,end.x,end.y);
+}
+
 void Graphics::fillRect(int x, int y, int width, int height, SDL_Color color) {
     SDL_SetRenderDrawColor(renderer,color.r,color.g,color.b,color.a);
     SDL_Rect area{x,y,width,height};
