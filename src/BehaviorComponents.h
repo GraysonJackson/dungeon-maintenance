@@ -11,7 +11,9 @@ public:
 
 class PushableComponent : public PassiveComponent {
 public:
-    using PassiveComponent::PassiveComponent;
+    explicit PushableComponent(GameObject& owner, bool spawned = false)
+        : PassiveComponent(owner), spawned(spawned) {}
+    const bool spawned;
 };
 
 class CarryableComponent : public PassiveComponent {

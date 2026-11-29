@@ -32,6 +32,15 @@ int Engine::currentRoom = 0, Engine::requestedRoom = -1;
 bool Engine::waterRestored = false, Engine::won = false, Engine::minimap = false;
 
 namespace {
+unsigned nextSpawnedCrateId = 1;
+
+std::optional<std::pair<double,double>> mouseWorldPosition() {
+    const auto [mouseX,mouseY] = Input::getMousePosition();
+    const SDL_Point mouse{mouseX,mouseY};
+    if (!SDL_PointInRect(&mouse,&Engine::view.viewport)) return std::nullopt;
+    return Engine::view.screenToWorld(mouse.x,mouse.y);
+}
+
 struct AimRay {
     b2Vec2 start, end;
     const GameObject* hit = nullptr;
@@ -56,11 +65,10 @@ private:
 
 std::optional<AimRay> castMouseRay(const GameObject& player) {
     const auto* body = player.get<BodyComponent>()->physicsBody();
-    const auto [mouseX,mouseY] = Input::getMousePosition();
-    const SDL_Point mouse{mouseX,mouseY};
-    if (!body || !SDL_PointInRect(&mouse,&Engine::view.viewport)) return std::nullopt;
+    const auto cursor = mouseWorldPosition();
+    if (!body || !cursor) return std::nullopt;
 
-    const auto [worldX,worldY] = Engine::view.screenToWorld(mouse.x,mouse.y);
+    const auto [worldX,worldY] = *cursor;
     const b2Vec2 end{static_cast<float>(worldX/BodyComponent::pixelsPerMeter),
                      static_cast<float>(worldY/BodyComponent::pixelsPerMeter)};
     AimRay ray{body->GetPosition(),end};
@@ -80,6 +88,48 @@ void pushAimedCrate(const GameObject& player) {
     constexpr float cratePushForce = 360.0f;
     auto* crate = ray->hit->get<BodyComponent>()->physicsBody();
     crate->ApplyForceToCenter(cratePushForce*direction,true);
+}
+
+void spawnCrateAtCursor() {
+    const auto cursor = mouseWorldPosition();
+    if (!cursor) {
+        Engine::message("MOVE THE CURSOR INSIDE THE ROOM TO PLACE A CRATE.");
+        return;
+    }
+
+    constexpr double crateSize = 32;
+    const auto [centerX,centerY] = *cursor;
+    const double x = centerX-crateSize/2, y = centerY-crateSize/2;
+    if (!Engine::canOccupy(x,y,crateSize,crateSize)) {
+        Engine::message("PLACE THE CRATE ON OPEN FLOOR.");
+        return;
+    }
+
+    std::string id;
+    do { id="spawned_crate_"+std::to_string(nextSpawnedCrateId++); }
+    while (Engine::find(id));
+
+    auto crate = std::make_unique<GameObject>(std::move(id));
+    crate->add<BodyComponent>(x,y,crateSize,crateSize,0,0,0,true);
+    crate->add<SpriteComponent>("crate");
+    crate->add<PushableComponent>(true);
+    Engine::addGameObject(std::move(crate));
+    Engine::message("CRATE PLACED.");
+}
+
+void removeLastSpawnedCrate() {
+    const auto& objects = Engine::objects();
+    for (auto it=objects.rbegin(); it!=objects.rend(); ++it) {
+        auto& object = **it;
+        const auto* pushable = object.get<PushableComponent>();
+        if (!object.alive || !pushable || !pushable->spawned) continue;
+
+        // The object queue destroys its Box2D body before the next physics step.
+        object.destroy();
+        Engine::message("CRATE REMOVED.");
+        return;
+    }
+    Engine::message("NO SPAWNED CRATES TO REMOVE.");
 }
 
 bool overlaps(double x, double y, double w, double h, BodyComponent& b) {
@@ -169,6 +219,8 @@ void Engine::step(double seconds) {
             if (Input::isKeyPressed(SDLK_SPACE)) pickUpOrDrop(*player);
             if (Input::isKeyPressed(SDLK_e)) interact(*player);
             if (Input::isKeyPressed(SDLK_f)) pushAimedCrate(*player);
+            if (Input::isKeyPressed(SDLK_BACKSPACE)) removeLastSpawnedCrate();
+            if (Input::isKeyPressed(SDLK_n)) spawnCrateAtCursor();
         }
     }
     flushObjects();
@@ -226,6 +278,7 @@ void Engine::loadRoom(int room) {
     gameObjects.clear(); pendingObjects.clear(); heldItem.clear(); Input::reset();
     roomPhysics=std::make_unique<b2World>(b2Vec2{0.0f,0.0f});
     physicsRemainder=0;
+    nextSpawnedCrateId=1;
     currentRoom=room; won=false; requestedRoom=-1;
     if (room == 0) waterRestored=false;
     // Add the whole scene before initialization so components can find their neighbors.
@@ -354,7 +407,7 @@ void Engine::drawInterface() {
     Graphics::drawText(won ? "[X] FORGE" : "[ ] FORGE",650,79,2,won?mint:muted);
     auto* held=find(heldItem);
     Graphics::drawText("CARRY: "+(held?held->get<CarryableComponent>()->kind:"EMPTY"),40,111,2,mint);
-    Graphics::drawText("MOUSE: AIM RAY   F: PUSH AIMED CRATE",40,150,2,muted);
+    Graphics::drawText("MOUSE: AIM   F: PUSH CRATE   N: PLACE CRATE   BACKSPACE: REMOVE LAST",40,150,2,muted);
     Graphics::drawText("WASD / ARROWS: MOVE   E: USE   SPACE: CARRY   M: MAP   R: RESTART   ESC: QUIT",40,762,2,muted);
     std::string hint=currentRoom==0 ? "FIND THE PART. CLOSE THE LEAK. OPEN THE DIVERSION VALVE." :
                                       "LEAD THE CREATURE TO THE HEATER. THEN FUEL THE FURNACE.";

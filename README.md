@@ -1,6 +1,6 @@
 # Dungeon Maintenance
 
-Dungeon Maintenance is a top-down puzzle demo built with C++17 and SDL2. Carry parts, push crates, and redirect creatures to repair the dungeon's pump and forge. Both repairs are needed to pass inspection.
+Dungeon Maintenance is a top-down puzzle demo built with C++17, SDL2, and Box2D. Carry parts, push crates, and redirect creatures to repair the dungeon's pump and forge. Both repairs are needed to pass inspection.
 
 ![The repaired pump at the right edge of the room](docs/images/pump_room.png)
 
@@ -42,9 +42,17 @@ The game targets 60 FPS by default. To try 30 FPS on Windows, run `.\build\dunge
 | Walk into a crate | Push it |
 | Mouse | Aim the ray from the player and see the first object it hits |
 | F | Push the crate under the ray |
+| N | Place a crate at the cursor on open floor |
+| Backspace | Remove the most recently placed crate |
 | M | Toggle the minimap |
 | R | Restart the room, or the game after winning |
 | Escape | Quit |
+
+## Try the physics demo
+
+1. In the pump room, aim at open floor to the right of the player and press **N**. The ray stops at the new crate, and the HUD shows its object ID.
+2. Press **F** to push the crate. You can also walk into it to push it by contact. Aim at an unobstructed wall to see the ray stop there, then try **N** to see placement rejected.
+3. Place another crate and press **Backspace** to remove it. The previous crate stays in the room. Press **R** to reload the room with its original layout.
 
 ## Components
 
@@ -71,6 +79,8 @@ The engine's `View` follows the player and stops at room edges. Sprites, floor t
 
 The engine steps Box2D 60 times per second, independent of the render frame rate. Walls are static bodies. Box2D handles wall collisions and crate pushing, and the player and creatures set their movement velocity each step. Idle creatures stay in place when bumped, so the player still has to lure them away from repair stations.
 
+Each Box2D body's `userData` points to its `GameObject`, which lets the raycast identify what it hits. Crates placed during play use the same components as room crates. Removing a crate also destroys its Box2D body.
+
 ![Forge room with the minimap enabled](docs/images/forge_room.png)
 
 ## Tests
@@ -79,4 +89,4 @@ The engine steps Box2D 60 times per second, independent of the render frame rate
 .\build\dungeon-maintenance.exe --self-test
 ```
 
-The automated checks cover asset loading, input, collisions, camera following, and a full playthrough of both rooms. A timing check verifies that the player moves 180 pixels in one second at render rates from 1 to 144 FPS. Build output stays in the ignored `build` folder.
+The automated checks cover asset loading, input, collisions, camera following, raycasts, crate placement and removal, and a full playthrough of both rooms. A timing check verifies that the player moves 180 pixels in one second at render rates from 1 to 144 FPS. Build output stays in the ignored `build` folder.

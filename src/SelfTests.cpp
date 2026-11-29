@@ -4,6 +4,7 @@
 #include "ControllerComponent.h"
 #include "Engine.h"
 #include "Input.h"
+#include "SpriteComponent.h"
 #include "Textures.h"
 #include <SDL2/SDL.h>
 #include <box2d/box2d.h>
@@ -70,7 +71,8 @@ void testTextures() {
     check(rejected,"sprite initialization reports a missing asset name");
 }
 void tick(std::set<SDL_Keycode> keys={}, int frames=1, double seconds=1.0/60.0) {
-    const std::set<SDL_Keycode> all{SDLK_w,SDLK_a,SDLK_s,SDLK_d,SDLK_e,SDLK_SPACE,SDLK_r,SDLK_m,SDLK_f};
+    const std::set<SDL_Keycode> all{SDLK_w,SDLK_a,SDLK_s,SDLK_d,SDLK_e,SDLK_SPACE,SDLK_r,SDLK_m,
+                                 SDLK_f,SDLK_n,SDLK_BACKSPACE};
     for (int i=0;i<frames;++i) {
         Input::beginFrame();
         for (auto key : all) {
@@ -203,6 +205,13 @@ void aimAt(double worldX, double worldY) {
     Input::processEvent(motion);
 }
 
+void leaveWindow() {
+    SDL_Event leave{};
+    leave.type=SDL_WINDOWEVENT;
+    leave.window.event=SDL_WINDOWEVENT_LEAVE;
+    Input::processEvent(leave);
+}
+
 void testRaycastPush(const std::string& captures) {
     body("player").setPosition(606,286);
     auto& crate=body("crate");
@@ -216,10 +225,7 @@ void testRaycastPush(const std::string& captures) {
     check(crate.x()==crateX,"a ray that ends before the crate cannot push it");
 
     aimAt(1005,300);
-    SDL_Event leave{};
-    leave.type=SDL_WINDOWEVENT;
-    leave.window.event=SDL_WINDOWEVENT_LEAVE;
-    Input::processEvent(leave);
+    leaveWindow();
     use(SDLK_f);
     check(crate.x()==crateX,"leaving the window clears the last mouse aim");
 
@@ -245,7 +251,64 @@ void testRaycastPush(const std::string& captures) {
     use(SDLK_f);
     check(blockedCrate.x()==crateX,"a wall blocks a push aimed at a crate behind it");
 
-    Input::processEvent(leave);
+    leaveWindow();
+    Engine::loadRoom(0);
+}
+
+void testRuntimeCrates(const std::string& captures) {
+    auto& player=body("player");
+    auto& roomCrate=body("crate");
+    player.setPosition(606,286);
+    roomCrate.setPosition(804,284);
+    tick();
+    const auto* world=roomCrate.physicsBody()->GetWorld();
+    const int roomBodies=world->GetBodyCount();
+
+    use(SDLK_n);
+    check(world->GetBodyCount()==roomBodies,"placing a crate requires a cursor inside the room");
+    aimAt(500,260); use(SDLK_n);
+    aimAt(620,300); use(SDLK_n);
+    check(world->GetBodyCount()==roomBodies,"walls and the player block crate placement");
+
+    aimAt(690,300); tick({SDLK_n});
+    auto* first=Engine::find("spawned_crate_1");
+    check(first && first->get<SpriteComponent>() && first->get<PushableComponent>(),
+          "N creates a crate with a sprite and pushable behavior");
+    auto& firstBody=body("spawned_crate_1");
+    auto* firstPhysics=firstBody.physicsBody();
+    check(std::abs(firstBody.centerX()-690)<0.001 && std::abs(firstBody.centerY()-300)<0.001 &&
+          firstPhysics && firstPhysics->GetType()==b2_dynamicBody &&
+          reinterpret_cast<GameObject*>(firstPhysics->GetUserData().pointer)==first &&
+          world->GetBodyCount()==roomBodies+1,"the new crate has a linked Box2D body at the scrolled cursor");
+
+    aimAt(750,300); tick({SDLK_n},5);
+    check(world->GetBodyCount()==roomBodies+1,"holding N does not place another crate");
+    aimAt(700,300); use(SDLK_n);
+    check(world->GetBodyCount()==roomBodies+1,"a placed crate blocks overlapping placement");
+    aimAt(750,300); use(SDLK_n);
+    check(Engine::find("spawned_crate_2") && world->GetBodyCount()==roomBodies+2,
+          "a second crate can be placed in open space");
+    capture(captures,"runtime_crates");
+
+    use(SDLK_BACKSPACE);
+    check(!Engine::find("spawned_crate_2") && Engine::find("spawned_crate_1") &&
+          world->GetBodyCount()==roomBodies+1,"Backspace removes the latest crate and its Box2D body");
+    use(SDLK_BACKSPACE); use(SDLK_BACKSPACE);
+    check(!Engine::find("spawned_crate_1") && Engine::find("crate") && world->GetBodyCount()==roomBodies,
+          "Backspace leaves the room's original crate in place");
+
+    double roomCrateX=roomCrate.x();
+    aimAt(840,300); use(SDLK_f);
+    check(roomCrate.x()>roomCrateX,"raycasts reach the original crate through the vacated space");
+    tick({SDLK_d},60);
+    check(player.centerX()>780,"the player can walk through the space left by both removed crates");
+
+    aimAt(800,360); use(SDLK_n);
+    check(Engine::find("spawned_crate_3"),"crate placement still works after removal");
+    use(SDLK_r);
+    check(!Engine::find("spawned_crate_3") && body("crate").physicsBody()->GetWorld()->GetBodyCount()==roomBodies,
+          "restarting the room clears spawned crates and their bodies");
+    leaveWindow();
     Engine::loadRoom(0);
 }
 }
@@ -258,6 +321,7 @@ int runSelfTests(const std::string& captures) {
     testMovementTiming();
     testInteractionBetweenPhysicsTicks();
     testRaycastPush(captures);
+    testRuntimeCrates(captures);
     ComponentFactory factory;
     auto object=factory.fromString("<GameObject id='sample'><BodyComponent x='3' y='4' vx='5' vy='6' angle='15'/></GameObject>");
     auto* b=object->get<BodyComponent>();
@@ -334,8 +398,12 @@ int runSelfTests(const std::string& captures) {
     navigate(860,200); use(SDLK_e);
     check(Engine::waterRestored && !Engine::find("part") && Engine::heldItem.empty(),"pump repair consumes correct item and restores water");
     capture(captures,"pump_repaired");
+    aimAt(920,240); use(SDLK_n);
+    check(Engine::find("spawned_crate_1"),"a crate can be placed in the repaired pump room");
+    leaveWindow();
     use(SDLK_e);
     check(Engine::currentRoom==1 && Engine::waterRestored,"repaired pump unlocks forge and preserves cooling");
+    check(!Engine::find("spawned_crate_1"),"entering the forge clears crates spawned in the pump room");
     check(Engine::view.centerX==400 && Engine::view.centerY==360,"room transition resets the view to the new player");
     testRoomColliders("Forge room");
     check(Engine::stationBlocked(body("furnace")),"forge creature initially blocks furnace controls");
